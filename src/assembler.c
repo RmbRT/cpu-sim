@@ -1,6 +1,9 @@
 #include "instruction.h"
 #include <range.h>
 
+#include <env.h>
+
+
 extern struct String const k_operation_mnemonics[OP_END];
 
 enum TokenType {
@@ -15,7 +18,7 @@ enum TokenType {
 };
 
 struct Token { enum TokenType type; u32 size; u64 num; };
-struct Token parse_token(char const * text, u32 len)
+struct Token parse_token_(char const * text, u32 len)
 {
 	if(!len) return (struct Token) { .type=EOF };
 
@@ -28,16 +31,23 @@ struct Token parse_token(char const * text, u32 len)
 	} else if(text[0] == '\n')
 	{
 		return (struct Token) { NEWLINE, 1, 0 };
-	} else if((text[0] >= 'a' && text[0] <= 'z')
-		|| (text[0] >= 'A' && text[0] <= 'Z'))
+	} else if(
+		(text[0] >= 'a' && text[0] <= 'z') ||
+		(text[0] >= 'A' && text[0] <= 'Z'))
 	{
-		unsigned i = 0;
+		unsigned i = 1;
 		for(; i < len; i++)
-			if(!((text[0] >= 'a' && text[0] <= 'z')
-			|| (text[0] >= 'A' && text[0] <= 'Z')
-			|| (text[0] >= '0' && text[0] <= '9')
-			|| text[0] == '_'))
+		{
+			if((text[i] >= 'a' && text[i] <= 'z')
+			|| (text[i] >= 'A' && text[i] <= 'Z')
+			|| (text[i] >= '0' && text[i] <= '9')
+			|| (text[i] == '_'))
+				continue;
+			else
 				break;
+		}
+		logint(" -- parsed ident", i);
+		logint("     len", len);
 		return (struct Token) { IDENT, i, 0 };
 	} else if(text[0] == '=')
 	{
@@ -55,7 +65,7 @@ struct Token parse_token(char const * text, u32 len)
 		negate = true;
 	}
 
-	if(text[start] >= '0')
+	if(text[start] == '0')
 	{
 		u64 parsed = 0;
 		if(text[start+1] == 'x')
@@ -77,6 +87,7 @@ struct Token parse_token(char const * text, u32 len)
 				parsed <<= 4;
 				parsed |= nibble;
 			}
+			if(i == start+2) return (struct Token) { .type = ERROR };
 			if(negate) parsed = -parsed;
 			return (struct Token) { NUMBER, i, parsed };
 		} else
@@ -100,13 +111,31 @@ struct Token parse_token(char const * text, u32 len)
 		return (struct Token) { .type=ERROR };
 }
 
-enum ParseResult
+struct Token parse_token(char const * text, u32 len)
 {
-	PR_INSTRUCTION,
-	PR_ERROR,
-	PR_BLANK_LINE,
-	PR_EOF
-};
+	struct Token t = parse_token_(text, len);
+	struct String names[] = {
+		[IDENT] = String("IDENT"),
+		[NUMBER] = String("NUMBER"),
+		[EQUALS] = String("EQUALS"),
+		[WHITESPACE] = String("WHITESPACE"),
+		[NEWLINE] = String("NEWLINE"),
+		[COMMA] = String("COMMA"),
+		[EOF] = String("EOF"),
+		[ERROR] = String("ERROR")
+	};
+	if(t.type != EOF)
+	{
+		static char buffer[512];
+		char * write = buffer;
+		write += memcpy_string(write, names[t.type]);
+		write += memcpy_string(write, String(": "));
+		write += memcpy_string(write, (struct String){text, t.size});
+		*write++ = '\0';
+		logint(buffer, t.num);
+	}
+	return t;
+}
 
 
 enum Operation get_op(struct String cmp_str)

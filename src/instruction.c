@@ -89,11 +89,21 @@ struct String const k_operation_mnemonics[OP_END] = {
 
 	[OP_JUMP] = String("JUMP"),
 	[OP_JUMP_IF_TRUE] = String("JUMP_IF_TRUE"),
-	[OP_JUMP_IF_FALSE] = String("JUMP_IF_FALSE")
+	[OP_JUMP_IF_FALSE] = String("JUMP_IF_FALSE"),
+	[OP_JUMP_IF_LESS_U] = String("JUMP_IF_LESS_U"),
+	[OP_JUMP_IF_LESS_S] = String("JUMP_IF_LESS_S"),
+	[OP_JUMP_IF_GREATER_U] = String("JUMP_IF_GREATER_U"),
+	[OP_JUMP_IF_GREATER_S] = String("JUMP_IF_GREATER_S"),
+	[OP_JUMP_IF_LESS_EQUAL_U] = String("JUMP_IF_LESS_EQUAL_U"),
+	[OP_JUMP_IF_LESS_EQUAL_S] = String("JUMP_IF_LESS_EQUAL_S"),
+	[OP_JUMP_IF_GREATER_EQUAL_U] = String("JUMP_IF_GREATER_EQUAL_U"),
+	[OP_JUMP_IF_GREATER_EQUAL_S] = String("JUMP_IF_GREATER_EQUAL_S"),
+	[OP_JUMP_IF_EQUAL] = String("JUMP_IF_EQUAL"),
+	[OP_JUMP_IF_NOT_EQUAL] = String("JUMP_IF_NOT_EQUAL")
 };
 
 
-static char const * validate_instruction(struct Instruction const * instruction, u8 * argc, u8 * memAccessSize)
+struct String validate_instruction(struct Instruction const * instruction, u8 * argc, u8 * memAccessSize)
 {
 	static struct { u8 args, optArgs; bool dst; u8 memAccess; } const k_op_validation_table[] = {
 		[OP_NONE] = { .args = 0 },
@@ -166,21 +176,32 @@ static char const * validate_instruction(struct Instruction const * instruction,
 		[OP_BOOL_NOT_EQUAL] = { .dst = true },
 
 		[OP_INVERT_BOOL] = { .args=1, .dst = true },
+		[OP_TO_BOOL] = { .args = 1, .dst = true },
 
-		[OP_JUMP] = { .args=1 },
-		[OP_JUMP_IF_TRUE] = { .args=2 },
-		[OP_JUMP_IF_FALSE] = { .args=2 }
+		[OP_JUMP]                    = { .args=1 },
+		[OP_JUMP_IF_TRUE]            = { .args=2 },
+		[OP_JUMP_IF_FALSE]           = { .args=2 },
+		[OP_JUMP_IF_LESS_U]          = { .args=1 },
+		[OP_JUMP_IF_LESS_S]          = { .args=1 },
+		[OP_JUMP_IF_GREATER_U]       = { .args=1 },
+		[OP_JUMP_IF_GREATER_S]       = { .args=1 },
+		[OP_JUMP_IF_LESS_EQUAL_U]    = { .args=1 },
+		[OP_JUMP_IF_LESS_EQUAL_S]    = { .args=1 },
+		[OP_JUMP_IF_GREATER_EQUAL_U] = { .args=1 },
+		[OP_JUMP_IF_GREATER_EQUAL_S] = { .args=1 },
+		[OP_JUMP_IF_EQUAL]           = { .args=1 },
+		[OP_JUMP_IF_NOT_EQUAL]       = { .args=1 }
 	};
 
-	if(instruction->op >= OP_END) return "illegal opcode";
+	if(instruction->op >= OP_END) return String("illegal opcode");
 
 	{
 		bool has_dst = (instruction->dst != ARG_NONE);
 		if(has_dst != k_op_validation_table[instruction->op].dst)
-			return "illegal instruction";
+			return has_dst ? String("cannot have destination") : String("missing destination");
 
-		if(instruction->dst >= ARG_END || instruction->dst == ARG_IMMEDIATE)
-			return "illegal instruction";
+		if(instruction->dst > ARG_END || instruction->dst == ARG_IMMEDIATE)
+			return String("Invalid destination");
 	}
 
 	*argc = 0;
@@ -194,37 +215,39 @@ static char const * validate_instruction(struct Instruction const * instruction,
 
 		auto desc = k_op_validation_table[instruction->op];
 		if(*argc > desc.args + desc.optArgs)
-			return "illegal instruction";
+			return String("too many arguments");
+		if(*argc < desc.args)
+			return String("too few arguments");
 	}
 
 	for(unsigned i = 0; i < *argc; i++)
-		if(instruction->src[i] >= ARG_END)
-			return "illegal instruction";
+		if(instruction->src[i] > ARG_END)
+			return String("illegal argument");
 
 	if(instruction->op == OP_SWAP)
 	{
 		if(instruction->src[0] < ARG_REG0
 		|| instruction->src[1] < ARG_REG0)
-			return "illegal instruction";
+			return String("expected two register arguments");
 	}
 
 	*memAccessSize = k_op_validation_table[instruction->op].memAccess;
 
-	return NULL;
+	return StringNULL;
 }
 
 void execute_instruction(struct CPUState * cpu, struct Instruction const * instruction)
 {
 	if(!cpu->running) return;
-	if(cpu->trap_message) return;
+	if(cpu->trap_message.ptr) return;
 
 	if(cpu->ip >= cpu->program_size) {
-		cpu->trap_message = "invalid instruction pointer";
+		cpu->trap_message = String("invalid instruction pointer");
 		return;
 	}
 
 	u8 argc, memAccessSize;
-	if((cpu->trap_message = validate_instruction(instruction, &argc, &memAccessSize)))
+	if((cpu->trap_message = validate_instruction(instruction, &argc, &memAccessSize)).ptr)
 		return;
 
 	u64 arg0 = get_arg(0, cpu, instruction);
@@ -236,7 +259,7 @@ void execute_instruction(struct CPUState * cpu, struct Instruction const * instr
 	{
 		if(arg0 + memAccessSize > cpu->memory_size)
 		{
-			cpu->trap_message = "Out of bounds memory access";
+			cpu->trap_message = String("Out of bounds memory access");
 			return;
 		}
 	}
@@ -273,19 +296,19 @@ void execute_instruction(struct CPUState * cpu, struct Instruction const * instr
 	case OP_SMUL: *dst = (i64)arg0 * (i64)arg1; break;
 	case OP_UMUL: *dst = arg0 * arg1; break;
 	case OP_SDIV: {
-			if(!arg1) { cpu->trap_message = "Div0"; return; }
+			if(!arg1) { cpu->trap_message = String("Div0"); return; }
 			*dst = (i64)arg0 / (i64)arg1;
 		} break;
 	case OP_UDIV: {
-		if(!arg1) { cpu->trap_message = "Div0"; return; }
+		if(!arg1) { cpu->trap_message = String("Div0"); return; }
 		*dst = arg0 / arg1;
 	} break;
 	case OP_SMOD: {
-		if(!arg1) { cpu->trap_message = "Div0"; return; }
+		if(!arg1) { cpu->trap_message = String("Div0"); return; }
 		*dst = (i64)arg0 % (i64)arg1;
 	} break;
 	case OP_UMOD: {
-		if(!arg1) { cpu->trap_message = "Div0"; return; }
+		if(!arg1) { cpu->trap_message = String("Div0"); return; }
 		*dst = arg0 % arg1;
 	} break;
 
@@ -360,6 +383,27 @@ void execute_instruction(struct CPUState * cpu, struct Instruction const * instr
 	case OP_JUMP: cpu->ip = arg0; break;
 	case OP_JUMP_IF_TRUE: { if(arg0) cpu->ip = arg1; } break;
 	case OP_JUMP_IF_FALSE: { if(!arg0) cpu->ip = arg1; } break;
+
+	case OP_JUMP_IF_LESS_U:
+		if((cpu->flags & _Flag64(FLAG_UNSIGNED_LESS))) cpu->ip = arg0; break;
+	case OP_JUMP_IF_LESS_S:
+		if((cpu->flags & _Flag64(FLAG_SIGNED_LESS))) cpu->ip = arg0; break;
+	case OP_JUMP_IF_GREATER_U:
+		if(!(cpu->flags & (_Flag64(FLAG_UNSIGNED_LESS) | _Flag64(FLAG_EQUAL)))) cpu->ip = arg0; break;
+	case OP_JUMP_IF_GREATER_S:
+		if(!(cpu->flags & (_Flag64(FLAG_SIGNED_LESS) | _Flag64(FLAG_EQUAL)))) cpu->ip = arg0; break;
+	case OP_JUMP_IF_LESS_EQUAL_U:
+		if((cpu->flags & (_Flag64(FLAG_UNSIGNED_LESS) | _Flag64(FLAG_EQUAL)))) cpu->ip = arg0; break;
+	case OP_JUMP_IF_LESS_EQUAL_S:
+		if((cpu->flags & (_Flag64(FLAG_SIGNED_LESS) | _Flag64(FLAG_EQUAL)))) cpu->ip = arg0; break;
+	case OP_JUMP_IF_GREATER_EQUAL_U:
+		if(!(cpu->flags & _Flag64(FLAG_UNSIGNED_LESS))) cpu->ip = arg0; break;
+	case OP_JUMP_IF_GREATER_EQUAL_S:
+		if(!(cpu->flags & _Flag64(FLAG_SIGNED_LESS))) cpu->ip = arg0; break;
+	case OP_JUMP_IF_EQUAL:
+		if((cpu->flags & _Flag64(FLAG_EQUAL))) cpu->ip = arg0; break;
+	case OP_JUMP_IF_NOT_EQUAL:
+		if(! (cpu->flags & _Flag64(FLAG_EQUAL))) cpu->ip = arg0; break;
 	case OP_END: panic("this should never happen");
 	}
 

@@ -11,8 +11,12 @@ enum Argument : u8 {
 	ARG_REG_B,
 	ARG_REG_C,
 	ARG_REG_D,
+	ARG_REG_E,
+	ARG_REG_F,
+	ARG_REG_G,
+	ARG_REG_H,
 
-	ARG_END
+	ARG_END = ARG_REG_H
 };
 
 enum Operation : u8 {
@@ -90,6 +94,16 @@ enum Operation : u8 {
 	OP_JUMP,
 	OP_JUMP_IF_TRUE,
 	OP_JUMP_IF_FALSE,
+	OP_JUMP_IF_LESS_U,
+	OP_JUMP_IF_LESS_S,
+	OP_JUMP_IF_GREATER_U,
+	OP_JUMP_IF_GREATER_S,
+	OP_JUMP_IF_LESS_EQUAL_U,
+	OP_JUMP_IF_LESS_EQUAL_S,
+	OP_JUMP_IF_GREATER_EQUAL_U,
+	OP_JUMP_IF_GREATER_EQUAL_S,
+	OP_JUMP_IF_EQUAL,
+	OP_JUMP_IF_NOT_EQUAL,
 
 	OP_END
 };
@@ -103,6 +117,18 @@ struct Instruction {
 	enum Argument src[2];
 	u64 immediate;
 };
+
+enum ParseResult
+{
+	PR_INSTRUCTION,
+	PR_ERROR,
+	PR_BLANK_LINE,
+	PR_EOF
+};
+
+enum ParseResult parse_line(char const * text, u32 len, struct Instruction * out);
+struct String validate_instruction(struct Instruction const * instruction, u8 * argc, u8 * memAccessSize);
+
 
 enum Flags : u8 {
 	FLAG_EQUAL,
@@ -124,7 +150,7 @@ struct CPUState {
 	void * memory;
 	u32 memory_size;
 
-	char const * trap_message;
+	struct String trap_message;
 };
 
 void execute_instruction(struct CPUState * cpu, struct Instruction const * instruction);

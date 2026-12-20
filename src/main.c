@@ -14,6 +14,7 @@
 #include "data_layout.h"
 #include "ram_vis.h"
 #include "common.h"
+#include "instruction.h"
 
 static char const fragment_shader[] = {
 #embed "fragment_shader.glsl"
@@ -366,13 +367,8 @@ static void init_memory()
 	- [ ] performance simulation, cache simulation, etc..
 */
 
-static i64 g_reg_a = 0;
-static i64 g_reg_b = 0;
-struct RUINumberTextField g_reg_x_field = {
-	.min = -0x8000000000000000,
-	.max =  0x7fffffffffffffff,
-	.default_value = 0
-};
+
+static i64 g_regs[8] = { };
 extern i64 highlight_addr;
 
 EXPORT bool on_frame(u16 w, u16 h, u32 dt)
@@ -441,152 +437,42 @@ EXPORT bool on_frame(u16 w, u16 h, u32 dt)
 	}
 
 	{
-		enum Command : u8 {
-			CMD_NOP,
-			CMD_SET_A,
-			CMD_LOAD_A_U1,
-			CMD_LOAD_A_U2,
-			CMD_LOAD_A_U4,
-			CMD_LOAD_A_U8,
-			CMD_LOAD_A_S1,
-			CMD_LOAD_A_S2,
-			CMD_LOAD_A_S4,
-			CMD_LOAD_A_S8,
-
-			CMD_SET_B,
-			CMD_LOAD_B_U1,
-			CMD_LOAD_B_U2,
-			CMD_LOAD_B_U4,
-			CMD_LOAD_B_U8,
-			CMD_LOAD_B_S1,
-			CMD_LOAD_B_S2,
-			CMD_LOAD_B_S4,
-			CMD_LOAD_B_S8,
-
-			CMD_ADD,
-			CMD_SUB,
-			CMD_MUL,
-			CMD_B_SET_A,
-			CMD_A_SET_B,
-			CMD_X_SET_A,
-			CMD_X_SET_B,
-			CMD_SWAP_A_B,
-
-			CMD_STORE_A_AT_X_1,
-			CMD_STORE_A_AT_X_2,
-			CMD_STORE_A_AT_X_4,
-			CMD_STORE_A_AT_X_8,
-
-			CMD_STORE_X_AT_A_1,
-			CMD_STORE_X_AT_A_2,
-			CMD_STORE_X_AT_A_4,
-			CMD_STORE_X_AT_A_8
-		};
-
-		static struct {
-			struct String text;
-			enum Command value;
-		} const k_command_buttons[] = {
-			{ String("A = X"), CMD_SET_A },
-			{ String("B = X"), CMD_SET_B },
-			{ String("A = B"), CMD_A_SET_B },
-			{ String("B = A"), CMD_B_SET_A },
-			{ String("X = A"), CMD_X_SET_A },
-			{ String("X = B"), CMD_X_SET_B },
-			{ String("Swap A and B"), CMD_SWAP_A_B },
-
-			{ String("Compute"), 0 },
-			{ String("A = A + B"), CMD_ADD },
-			{ String("A = A - B"), CMD_SUB },
-			{ String("A = A * B"), CMD_MUL },
-
-			{ String("Load from memory"), 0 },
-			{ String("A = u8  @ [X]"), CMD_LOAD_A_U1 },
-			{ String("B = u8  @ [X]"), CMD_LOAD_B_U1 },
-			{ String("A = i8  @ [X]"), CMD_LOAD_A_S1 },
-			{ String("B = i8  @ [X]"), CMD_LOAD_B_S1 },
-			{ String("A = u16 @ [X]"), CMD_LOAD_A_U2 },
-			{ String("B = u16 @ [X]"), CMD_LOAD_B_U2 },
-			{ String("A = i16 @ [X]"), CMD_LOAD_A_S2 },
-			{ String("B = i16 @ [X]"), CMD_LOAD_B_S2 },
-			{ String("A = u32 @ [X]"), CMD_LOAD_A_U4 },
-			{ String("B = u32 @ [X]"), CMD_LOAD_B_U4 },
-			{ String("A = i32 @ [X]"), CMD_LOAD_A_S4 },
-			{ String("B = i32 @ [X]"), CMD_LOAD_B_S4 },
-			{ String("A = u64 @ [X]"), CMD_LOAD_A_U8 },
-			{ String("B = u64 @ [X]"), CMD_LOAD_B_U8 },
-			{ String("A = i64 @ [X]"), CMD_LOAD_A_S8 },
-			{ String("B = i64 @ [X]"), CMD_LOAD_B_S8 },
-
-			{ String("Store to memory"), 0 },
-			{ String("u8  @ [X] = A"), CMD_STORE_A_AT_X_1 },
-			{ String("u8  @ [A] = X"), CMD_STORE_X_AT_A_1 },
-			{ String("u16 @ [X] = A"), CMD_STORE_A_AT_X_2 },
-			{ String("u16 @ [A] = X"), CMD_STORE_X_AT_A_2 },
-			{ String("u32 @ [X] = A"), CMD_STORE_A_AT_X_4 },
-			{ String("u32 @ [A] = X"), CMD_STORE_X_AT_A_4 },
-			{ String("u64 @ [X] = A"), CMD_STORE_A_AT_X_8 },
-			{ String("u64 @ [A] = X"), CMD_STORE_X_AT_A_8 },
-		};
-
 		struct u16Quad q = {{w-178, h-16}, {128, 24}};
 
+		for(unsigned i = 0; i < 8; i++)
 		{
-			auto q_ = q;
-			q_.pos.x = q.pos.x-q.size.x-8;
-			db_string(String("A:"), q_.pos.x -32, q_.pos.y-2, 0xff000000, 0xffcccccc);
-			draw_cell(q_.pos.x, q_.pos.y, DT_U8, g_reg_a, false);
-			q_.pos.y -= CELL_H;
-			draw_cell(q_.pos.x, q_.pos.y, DT_S8, g_reg_a, false);
-			q_.pos.y -= CELL_H;
-			for(unsigned i = 0; i < 8; i++)
 			{
-				u8 c = g_reg_a >> (8*i);
-				draw_cell(q_.pos.x + CELL_W * i, q_.pos.y, DT_U1, c, false);
+				char regname[3];
+				regname[0] = i + 'A';
+				regname[1] = ':';
+				auto q_ = q;
+				q_.pos.x = q.pos.x-q.size.x-8;
+				db_string(String(regname), q_.pos.x -32, q_.pos.y-2, 0xff000000, 0xffcccccc);
+				draw_cell(q_.pos.x, q_.pos.y, DT_U8, g_regs[i], false);
+				q_.pos.y -= CELL_H;
+				draw_cell(q_.pos.x, q_.pos.y, DT_S8, g_regs[i], false);
+				q_.pos.y -= CELL_H;
+				for(unsigned i = 0; i < 8; i++)
+				{
+					u8 c = g_regs[i] >> (8*i);
+					draw_cell(q_.pos.x + CELL_W * i, q_.pos.y, DT_U1, c, false);
+				}
+				q_.pos.y -= CELL_H;
+				for(unsigned i = 0; i < 8; i++)
+				{
+					u8 c = g_regs[i] >> (8*i);
+					draw_cell(q_.pos.x + CELL_W * i, q_.pos.y, DT_RAW, c, false);
+				}
+				q_.pos.y -= CELL_H;
+				for(unsigned i = 0; i < 8; i++)
+				{
+					u8 c = g_regs[i] >> (8*i);
+					draw_cell(q_.pos.x + CELL_W * i, q_.pos.y, DT_CHAR, c, false);
+				}
+				q_.pos.y -= CELL_H;
+				q.pos.y = q_.pos.y;
 			}
-			q_.pos.y -= CELL_H;
-			for(unsigned i = 0; i < 8; i++)
-			{
-				u8 c = g_reg_a >> (8*i);
-				draw_cell(q_.pos.x + CELL_W * i, q_.pos.y, DT_RAW, c, false);
-			}
-			q_.pos.y -= CELL_H;
-			for(unsigned i = 0; i < 8; i++)
-			{
-				u8 c = g_reg_a >> (8*i);
-				draw_cell(q_.pos.x + CELL_W * i, q_.pos.y, DT_CHAR, c, false);
-			}
-			q_.pos.y -= CELL_H;
-			q.pos.y = q_.pos.y;
-		}
-		q.pos.y -= 8;
-		{
-			auto q_ = q;
-			q_.pos.x = q.pos.x-q.size.x-8;
-			db_string(String("B:"), q_.pos.x -32, q_.pos.y-2, 0xff000000, 0xffcccccc);
-			draw_cell(q_.pos.x, q_.pos.y, DT_U8, g_reg_b, false);
-			q_.pos.y -= CELL_H;
-			draw_cell(q_.pos.x, q_.pos.y, DT_S8, g_reg_b, false);
-			q_.pos.y -= CELL_H;
-			for(unsigned i = 0; i < 8; i++)
-			{
-				u8 c = g_reg_b >> (8*i);
-				draw_cell(q_.pos.x + CELL_W * i, q_.pos.y, DT_U1, c, false);
-			}
-			q_.pos.y -= CELL_H;
-			for(unsigned i = 0; i < 8; i++)
-			{
-				u8 c = g_reg_b >> (8*i);
-				draw_cell(q_.pos.x + CELL_W * i, q_.pos.y, DT_RAW, c, false);
-			}
-			q_.pos.y -= CELL_H;
-			for(unsigned i = 0; i < 8; i++)
-			{
-				u8 c = g_reg_b >> (8*i);
-				draw_cell(q_.pos.x + CELL_W * i, q_.pos.y, DT_CHAR, c, false);
-			}
-			q_.pos.y -= CELL_H;
-			q.pos.y = q_.pos.y;
+			q.pos.y -= 8;
 		}
 		q.pos.y -= 24;
 
@@ -595,50 +481,6 @@ EXPORT bool on_frame(u16 w, u16 h, u32 dt)
 		db_flush_and_draw_from(&g_imBuf_lines, vbo_lines, vao_lines);
 		render_text(w, h);
 		rgl_use_pipeline(pipeline);
-
-		db_string(String("Commands"), q.pos.x - q.size.x - 8, q.pos.y, 0xff000000, 0xffcccccc);
-		//q.pos.y -= 24;
-
-		db_string(String("X: "), q.pos.x, q.pos.y, 0xff000000, 0xffcccccc);
-		rui_number_textfield_draw(&g_reg_x_field, q.pos.x + 3*8, q.pos.y, q.size.x-3*8);
-		i64 input_value = rui_number_textfield_get(&g_reg_x_field);
-		q.pos.y -= 30;
-		(void) input_value;
-
-
-		enum Command cmd = CMD_NOP;
-		unsigned start = 0;
-		for(unsigned i = 0; i < _Countof(k_command_buttons); i++)
-		{
-			unsigned j = i - start;
-
-			auto q_ = q;
-
-			if(k_command_buttons[i].value == CMD_NOP)
-			{
-				if((j & 1) == 1) q.pos.y -= 30;
-				if(i) q.pos.y -= 4;
-				q_ = q;
-				q_.pos.x -= q.size.x + 8;
-				start = i+1; j = 1;
-
-				db_string(k_command_buttons[i].text, q_.pos.x, q_.pos.y, 0xff000000, 0xffcccccc);
-
-				q.pos.y -= 18;
-			} else
-			{
-				if((j & 1) == 0)
-					q_.pos.x -= q.size.x + 8;
-				if(rui_draw_button(k_command_buttons[i].text, q_))
-					cmd = k_command_buttons[i].value;
-				if((j & 1) == 1)
-					q.pos.y -= 30;
-			}
-
-		}
-
-		if(cmd != CMD_NOP) is_animating = true;
-
 	}
 
 
@@ -714,27 +556,52 @@ EXPORT bool on_frame(u16 w, u16 h, u32 dt)
 	rui_textarea_draw(&s_code_area, 400, 200, 800, 150);
 
 	struct String code = rui_textarea_get_utf8_contents(&s_code_area);
+	unsigned line = 0;
 	for(unsigned line_start = 0; line_start < code.length;)
 	{
 		unsigned line_end = line_start;
 		for(; line_end < code.length; line_end++)
-			if(line_end == '\n') break;
+			if(code.ptr[line_end] == '\n') break;
 
+
+		static char _buffer [32];
+		char * write = _buffer;
+		write += itoa_into(write, line, 0);
+		db_text(_buffer, write-_buffer, 400 - 2*8, 200-2-20*line, 0xff777700, 0xffcccccc);
 		struct Instruction inst;
+			extern enum ParseResult parse_line(char const * text, u32 len, struct Instruction * out);
 		switch(parse_line(code.ptr+line_start, line_end - line_start, &inst))
 		{
 		case PR_INSTRUCTION:
-			{} break;
+			{
+				u8 argc;
+				u8 memsize;
+				struct String err;
+				if((err = validate_instruction(&inst, &argc, &memsize)).ptr)
+				{
+					db_string(err, 400 - (err.length+3)*8, 200-2 - 20*line, 0xff4444ff, 0xffcccccc);
+				} else
+					db_string(String("Success"), 400 - 16*8,200-2 - 20 * line, 0xff44ff44, 0xffffffff);
+			} break;
 		case PR_ERROR:
 			{
-				db_
+				db_string(String("Syntax Error"), 400 - 16*8,200-2 - 20 * line, 0xff4444ff, 0xffcccccc);
 			} break;
 		case PR_BLANK_LINE:
+			{
+				db_string(String("BLANK"), 400 - 8*8,200-2 - 20 * line, 0xff4444ff, 0xffffffff);
+			} break;
 		case PR_EOF:
+			{
+				db_string(String("EOF"), 400 - 8*8,200-2 - 20 * line, 0xff4444ff, 0xffffffff);
+			} break;
 		}
 
 		line_start = line_end + 1;
+		line++;
 	}
+	render_text(w, h);
+	free_region(code.ptr);
 
 
 	glFinish();
